@@ -1,8 +1,10 @@
 package logs
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -34,11 +36,15 @@ func (l *Logger) Record(entry Entry) error {
 		return err
 	}
 
-	if err := os.MkdirAll("data", 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(l.path), 0755); err != nil {
 		return err
 	}
 
-	file, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(
+		l.path,
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+		0600,
+	)
 	if err != nil {
 		return err
 	}
@@ -52,20 +58,27 @@ func (l *Logger) List(limit int) ([]Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	data, err := os.ReadFile(l.path)
+	file, err := os.Open(l.path)
 	if os.IsNotExist(err) {
 		return []Entry{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	defer file.Close()
 
-	var entries []Entry
-	for _, line := range splitLines(data) {
+	entries := make([]Entry, 0)
+	scanner := bufio.NewScanner(file)
+
+	for scanner.Scan() {
 		var entry Entry
-		if json.Unmarshal(line, &entry) == nil {
+		if err := json.Unmarshal(scanner.Bytes(), &entry); err == nil {
 			entries = append(entries, entry)
 		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return nil, err
 	}
 
 	if limit > 0 && len(entries) > limit {
@@ -73,24 +86,4 @@ func (l *Logger) List(limit int) ([]Entry, error) {
 	}
 
 	return entries, nil
-}
-
-func splitLines(data []byte) [][]byte {
-	var lines [][]byte
-	start := 0
-
-	for i, b := range data {
-		if b == '\n' {
-			if i > start {
-				lines = append(lines, data[start:i])
-			}
-			start = i + 1
-		}
-	}
-
-	if start < len(data) {
-		lines = append(lines, data[start:])
-	}
-
-	return lines
 }
