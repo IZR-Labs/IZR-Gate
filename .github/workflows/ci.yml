@@ -68,15 +68,19 @@ jobs:
           - goos: linux
             goarch: amd64
             ext: ""
+
           - goos: linux
             goarch: arm64
             ext: ""
+
           - goos: windows
             goarch: amd64
             ext: ".exe"
+
           - goos: darwin
             goarch: amd64
             ext: ""
+
           - goos: darwin
             goarch: arm64
             ext: ""
@@ -91,8 +95,14 @@ jobs:
           go-version: "1.24.x"
           cache: true
 
-      - name: Download dependencies
+      - name: Generate dependency checksums
+        run: go mod tidy
+
+      - name: Resolve dependencies
         run: go mod download
+
+      - name: Verify dependencies
+        run: go mod verify
 
       - name: Build binary
         env:
@@ -101,6 +111,7 @@ jobs:
           CGO_ENABLED: 0
         run: |
           mkdir -p dist/package
+
           go build -trimpath -ldflags="-s -w" \
             -o "dist/package/izrgate${{ matrix.ext }}" \
             ./cmd/izrgate
@@ -109,7 +120,9 @@ jobs:
         run: |
           cp config.json dist/package/
           cp -r web dist/package/
+
           cd dist
+
           zip -r "izrgate-${{ matrix.goos }}-${{ matrix.goarch }}.zip" package
 
       - name: Upload build artifact
