@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -63,7 +65,7 @@ func sameOrigin(r *http.Request) bool {
 		return true
 	}
 
-	parsed, err := net/url.Parse(origin)
+	parsed, err := url.Parse(origin)
 	if err != nil {
 		return false
 	}
@@ -132,18 +134,14 @@ func (a *API) handleRules(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodDelete:
 		domain := strings.TrimSpace(r.URL.Query().Get("domain"))
+
 		if domain == "" {
 			writeError(w, http.StatusBadRequest, "domain query parameter is required")
 			return
 		}
 
 		if err := a.Rules.Remove(domain); err != nil {
-			if errors.Is(err, rules.ErrInvalidRule) {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -169,22 +167,34 @@ func (a *API) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	limit := 100
+
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		value, err := strconv.Atoi(raw)
+
 		if err != nil || value < 1 || value > 1000 {
 			writeError(w, http.StatusBadRequest, "limit must be between 1 and 1000")
 			return
 		}
+
 		limit = value
 	}
 
+	entries, err := a.Logs.List(limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read logs")
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"logs": a.Logs.List(limit),
+		"logs": entries,
 	})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
-	if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+	if !strings.HasPrefix(
+		strings.ToLower(r.Header.Get("Content-Type")),
+		"application/json",
+	) {
 		return errors.New("content-type must be application/json")
 	}
 
@@ -198,8 +208,13 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	}
 
 	var extra any
-	if err := decoder.Decode(&extra); err == nil {
-		return errors.New("request must contain only one JSON object")
+
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("request must contain only one JSON object")
+		}
+
+		return err
 	}
 
 	return nil
