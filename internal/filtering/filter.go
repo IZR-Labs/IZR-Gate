@@ -11,16 +11,9 @@ func New(manager *rules.Manager) *Engine {
 }
 
 func (e *Engine) IsBlocked(domain string) bool {
-	if e.Rules == nil {
+	if e == nil || e.Rules == nil {
 		return false
 	}
 
-	switch e.Rules.Action(domain) {
-	case "block":
-		return true
-	case "allow":
-		return false
-	default:
-		return false
-	}
+	return e.Rules.Action(domain) == "block"
 }
