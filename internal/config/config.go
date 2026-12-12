@@ -2,13 +2,14 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
+	"path/filepath"
 )
 
 type Config struct {
 	AppName       string `json:"app_name"`
 	DNSAddress    string `json:"dns_address"`
+	UpstreamDNS   string `json:"upstream_dns"`
 	WebAddress    string `json:"web_address"`
 	DataDirectory string `json:"data_directory"`
 	LogLevel      string `json:"log_level"`
@@ -17,7 +18,8 @@ type Config struct {
 func Default() Config {
 	return Config{
 		AppName:       "IZR Gate",
-		DNSAddress:    "0.0.0.0:5353",
+		DNSAddress:    "127.0.0.1:5353",
+		UpstreamDNS:   "1.1.1.1:53",
 		WebAddress:    "127.0.0.1:8080",
 		DataDirectory: "./data",
 		LogLevel:      "info",
@@ -27,16 +29,15 @@ func Default() Config {
 func Load(path string) (Config, error) {
 	cfg := Default()
 
-	file, err := os.Open(path)
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return cfg, nil
+	}
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return cfg, nil
-		}
 		return Config{}, err
 	}
-	defer file.Close()
 
-	if err := json.NewDecoder(file).Decode(&cfg); err != nil {
+	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, err
 	}
 
@@ -44,7 +45,7 @@ func Load(path string) (Config, error) {
 }
 
 func Save(path string, cfg Config) error {
-	if err := os.MkdirAll(directory(path), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
 
@@ -54,16 +55,4 @@ func Save(path string, cfg Config) error {
 	}
 
 	return os.WriteFile(path, data, 0600)
-}
-
-func directory(path string) string {
-	for i := len(path) - 1; i >= 0; i-- {
-		if path[i] == '/' || path[i] == '\\' {
-			if i == 0 {
-				return path[:1]
-			}
-			return path[:i]
-		}
-	}
-	return "."
 }
