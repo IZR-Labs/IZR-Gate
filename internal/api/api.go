@@ -2,7 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/izr-labs/izr-gate/internal/logs"
 	"github.com/izr-labs/izr-gate/internal/rules"
@@ -26,7 +31,60 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/rules", a.removeRule)
 	mux.HandleFunc("GET /api/logs", a.listLogs)
 
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackHost(r.Host) {
+			http.Error(w, "Local access only", http.StatusForbidden)
+			return
+		}
+
+		if origin := r.Header.Get("Origin"); origin != "" {
+			parsed, err := url.Parse(origin)
+			if err != nil || !strings.EqualFold(parsed.Host, r.Host) {
+				http.Error(w, "Invalid origin", http.StatusForbidden)
+				return
+			}
+		}
+
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func isLoopbackHost(host string) bool {
+	hostname, _, err := net.SplitHostPort(host)
+	if err != nil {
+		hostname = host
+	}
+
+	hostname = strings.Trim(hostname, "[]")
+
+	if strings.EqualFold(hostname, "localhost") {
+		return true
+	}
+
+	ip := net.ParseIP(hostname)
+	return ip != nil && ip.IsLoopback()
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		return errors.New("content type must be application/json")
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return errors.New("request must contain one JSON object")
+	}
+
+	return nil
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
@@ -43,13 +101,13 @@ func (a *API) listRules(w http.ResponseWriter, r *http.Request) {
 func (a *API) addRule(w http.ResponseWriter, r *http.Request) {
 	var item rules.Rule
 
-	if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
-		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+	if err := decodeJSON(w, r, &item); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
 	if err := a.Rules.Add(item.Domain, item.Action); err != nil {
-		http.Error(w, "Invalid rule", http.StatusBadRequest)
+		http.Error(w, "Invalid domain or action", http.StatusBadRequest)
 		return
 	}
 
@@ -63,18 +121,13 @@ func (a *API) removeRule(w http.ResponseWriter, r *http.Request) {
 		Domain string `json:"domain"`
 	}
 
-	if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
-		http.Error(w, "Invalid JSON", http.StatusBadRequest)
-		return
-	}
-
-	if item.Domain == "" {
-		http.Error(w, "Domain is required", http.StatusBadRequest)
+	if err := decodeJSON(w, r, &item); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
 	if err := a.Rules.Remove(item.Domain); err != nil {
-		http.Error(w, "Could not remove rule", http.StatusInternalServerError)
+		http.Error(w, "Invalid domain", http.StatusBadRequest)
 		return
 	}
 
