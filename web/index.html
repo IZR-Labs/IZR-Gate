@@ -2,65 +2,135 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>IZR Gate</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0b0e13">
+    <meta name="description" content="IZR Gate Community local DNS filtering dashboard">
+    <title>IZR Gate | Community</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <aside class="sidebar">
-        <div class="brand">IZR <span>GATE</span></div>
-        <p class="subtitle">COMMUNITY EDITION</p>
+        <a class="brand" href="#overview">
+            <span class="brand-mark">IZR</span>
+            <span class="brand-name">GATE</span>
+        </a>
+
+        <div class="edition">COMMUNITY EDITION</div>
+
         <nav>
-            <a class="active" href="#overview">Overview</a>
-            <a href="#rules">Domain Rules</a>
-            <a href="#logs">DNS Logs</a>
+            <a class="nav-link active" href="#overview">Overview</a>
+            <a class="nav-link" href="#rules">Domain rules</a>
+            <a class="nav-link" href="#logs">DNS activity</a>
         </nav>
-        <div class="sidebar-footer">IZR Labs</div>
+
+        <div class="sidebar-bottom">
+            <span class="version">IZR Gate Community</span>
+            <span class="company">An IZR Labs project</span>
+        </div>
     </aside>
 
-    <main>
-        <header>
+    <main class="main">
+        <header class="topbar">
             <div>
-                <p class="eyebrow">NETWORK SECURITY</p>
+                <p class="eyebrow">LOCAL NETWORK MANAGEMENT</p>
                 <h1>Dashboard</h1>
+                <p class="description">
+                    Monitor and manage your DNS filtering rules.
+                </p>
             </div>
-            <div class="status"><span></span> LOCAL INSTANCE</div>
+
+            <div class="connection">
+                <span id="health-indicator" class="indicator offline"></span>
+                <span id="health-label">Checking service...</span>
+            </div>
         </header>
 
-        <section id="overview">
-            <div class="stats">
-                <article class="stat">
-                    <p>Total Rules</p>
-                    <h2 id="rule-count">0</h2>
+        <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+        <section id="overview" class="section">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">SYSTEM OVERVIEW</p>
+                    <h2>Activity summary</h2>
+                </div>
+                <button id="refresh-all" class="button secondary" type="button">
+                    Refresh data
+                </button>
+            </div>
+
+            <div class="stats-grid">
+                <article class="stat-card">
+                    <span class="stat-label">Total rules</span>
+                    <strong id="rule-count" class="stat-value">—</strong>
+                    <span class="stat-note">Configured domain rules</span>
                 </article>
-                <article class="stat">
-                    <p>Blocked Requests</p>
-                    <h2 id="blocked-count">0</h2>
+
+                <article class="stat-card">
+                    <span class="stat-label">Blocked requests</span>
+                    <strong id="blocked-count" class="stat-value red">—</strong>
+                    <span class="stat-note">In the latest 100 log entries</span>
                 </article>
-                <article class="stat">
-                    <p>Allowed Requests</p>
-                    <h2 id="allowed-count">0</h2>
+
+                <article class="stat-card">
+                    <span class="stat-label">Allowed requests</span>
+                    <strong id="allowed-count" class="stat-value green">—</strong>
+                    <span class="stat-note">In the latest 100 log entries</span>
                 </article>
             </div>
         </section>
 
-        <section id="rules" class="panel">
+        <section id="rules" class="panel section">
             <div class="panel-heading">
                 <div>
-                    <p class="eyebrow">FILTERING</p>
-                    <h2>Domain Rules</h2>
+                    <p class="eyebrow">POLICY MANAGEMENT</p>
+                    <h2>Domain rules</h2>
+                    <p class="panel-description">
+                        Block or allow domains and their matching subdomains.
+                    </p>
                 </div>
-                <button onclick="loadRules()">Refresh</button>
+
+                <button id="refresh-rules" class="button secondary" type="button">
+                    Refresh
+                </button>
             </div>
 
-            <form id="rule-form">
-                <input id="domain" placeholder="example.com" required>
-                <select id="action">
-                    <option value="block">Block</option>
-                    <option value="allow">Allow</option>
-                </select>
-                <button type="submit">Add Rule</button>
+            <form id="rule-form" class="rule-form">
+                <label class="field">
+                    <span>Domain</span>
+                    <input
+                        id="domain"
+                        name="domain"
+                        type="text"
+                        placeholder="example.com"
+                        autocomplete="off"
+                        maxlength="253"
+                        required
+                    >
+                </label>
+
+                <label class="field action-field">
+                    <span>Action</span>
+                    <select id="action" name="action">
+                        <option value="block">Block</option>
+                        <option value="allow">Allow</option>
+                    </select>
+                </label>
+
+                <button id="add-rule" class="button primary" type="submit">
+                    Add rule
+                </button>
             </form>
+
+            <div class="table-toolbar">
+                <h3>Configured rules</h3>
+                <input
+                    id="rules-search"
+                    class="search-input"
+                    type="search"
+                    placeholder="Search domains..."
+                    aria-label="Search domain rules"
+                >
+            </div>
 
             <div class="table-wrap">
                 <table>
@@ -68,22 +138,42 @@
                         <tr>
                             <th>Domain</th>
                             <th>Action</th>
-                            <th>Operation</th>
+                            <th class="operation-column">Operation</th>
                         </tr>
                     </thead>
-                    <tbody id="rules-list"></tbody>
+                    <tbody id="rules-list">
+                        <tr><td colspan="3" class="empty">Loading rules...</td></tr>
+                    </tbody>
                 </table>
             </div>
         </section>
 
-        <section id="logs" class="panel">
+        <section id="logs" class="panel section">
             <div class="panel-heading">
                 <div>
-                    <p class="eyebrow">ACTIVITY</p>
-                    <h2>DNS Query Logs</h2>
+                    <p class="eyebrow">DNS MONITORING</p>
+                    <h2>DNS activity</h2>
+                    <p class="panel-description">
+                        Recent requests processed by IZR Gate.
+                    </p>
                 </div>
-                <button onclick="loadLogs()">Refresh</button>
+
+                <button id="refresh-logs" class="button secondary" type="button">
+                    Refresh
+                </button>
             </div>
+
+            <div class="table-toolbar">
+                <h3>Recent queries</h3>
+                <input
+                    id="logs-search"
+                    class="search-input"
+                    type="search"
+                    placeholder="Search domain or client..."
+                    aria-label="Search DNS logs"
+                >
+            </div>
+
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -94,12 +184,21 @@
                             <th>Client</th>
                         </tr>
                     </thead>
-                    <tbody id="logs-list"></tbody>
+                    <tbody id="logs-list">
+                        <tr><td colspan="4" class="empty">Loading activity...</td></tr>
+                    </tbody>
                 </table>
             </div>
+
+            <p class="table-footnote">
+                Statistics and activity shown here are based on the latest 100 log entries.
+            </p>
         </section>
 
-        <footer>IZR Gate Community · IZR Labs</footer>
+        <footer>
+            <span>IZR Gate Community</span>
+            <span>Developed by IZR Labs</span>
+        </footer>
     </main>
 
     <script src="app.js"></script>
