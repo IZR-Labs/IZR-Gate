@@ -1,90 +1,75 @@
-package dns
+package server
 
 import (
 	"log"
-	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
-	"github.com/miekg/dns"
-
+	"github.com/izr-labs/izr-gate/internal/api"
+	"github.com/izr-labs/izr-gate/internal/config"
+	"github.com/izr-labs/izr-gate/internal/dashboard"
+	dnsengine "github.com/izr-labs/izr-gate/internal/dns"
 	"github.com/izr-labs/izr-gate/internal/filtering"
 	"github.com/izr-labs/izr-gate/internal/logs"
+	"github.com/izr-labs/izr-gate/internal/rules"
 )
 
 type Server struct {
-	Address  string
-	Upstream string
-	Filter   *filtering.Engine
-	Logger   *logs.Logger
+	logger *log.Logger
 }
 
-func New(address, upstream string, filter *filtering.Engine, logger *logs.Logger) *Server {
-	return &Server{
-		Address:  address,
-		Upstream: upstream,
-		Filter:   filter,
-		Logger:   logger,
-	}
+func New(logger *log.Logger) *Server {
+	return &Server{logger: logger}
 }
 
-func (s *Server) Start() error {
-	server := &dns.Server{
-		Addr:    s.Address,
-		Net:     "udp",
-		Handler: dns.HandlerFunc(s.handle),
-	}
-
-	log.Printf("DNS server listening on %s", s.Address)
-	return server.ListenAndServe()
-}
-
-func (s *Server) handle(w dns.ResponseWriter, r *dns.Msg) {
-	if len(r.Question) == 0 {
-		return
-	}
-
-	question := r.Question[0]
-	domain := dns.Fqdn(question.Name)
-	clientHost, _, _ := net.SplitHostPort(w.RemoteAddr().String())
-
-	if s.Filter != nil && s.Filter.IsBlocked(domain) {
-		response := new(dns.Msg)
-		response.SetReply(r)
-		response.Rcode = dns.RcodeNameError
-
-		_ = w.WriteMsg(response)
-
-		if s.Logger != nil {
-			_ = s.Logger.Record(logs.Entry{
-				Domain: domain,
-				Action: "blocked",
-				Client: clientHost,
-			})
-		}
-		return
-	}
-
-	client := &dns.Client{
-		Net:     "udp",
-		Timeout: 4 * time.Second,
-	}
-
-	response, _, err := client.Exchange(r, s.Upstream)
+func (s *Server) Run() error {
+	cfg, err := config.Load("config.json")
 	if err != nil {
-		failure := new(dns.Msg)
-		failure.SetReply(r)
-		failure.Rcode = dns.RcodeServerFailure
-		_ = w.WriteMsg(failure)
-		return
+		return err
 	}
 
-	_ = w.WriteMsg(response)
-
-	if s.Logger != nil {
-		_ = s.Logger.Record(logs.Entry{
-			Domain: domain,
-			Action: "allowed",
-			Client: clientHost,
-		})
+	if err := os.MkdirAll(cfg.DataDirectory, 0755); err != nil {
+		return err
 	}
+
+	ruleManager := rules.New(filepath.Join(cfg.DataDirectory, "rules.json"))
+	if err := ruleManager.Load(); err != nil {
+		return err
+	}
+
+	appLogs := logs.New(filepath.Join(cfg.DataDirectory, "queries.jsonl"))
+	filter := filtering.New(ruleManager)
+
+	dnsServer := dnsengine.New(
+		cfg.DNSAddress,
+		cfg.UpstreamDNS,
+		filter,
+		appLogs,
+	)
+
+	go func() {
+		if err := dnsServer.Start(); err != nil {
+			s.logger.Printf("DNS server stopped: %v", err)
+		}
+	}()
+
+	apiHandler := api.New(ruleManager, appLogs)
+
+	mux := http.NewServeMux()
+	mux.Handle("/api/", apiHandler.Handler())
+	mux.Handle("/", dashboard.Handler("web"))
+
+	httpServer := &http.Server{
+		Addr:              cfg.WebAddress,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	s.logger.Printf("%s starting", cfg.AppName)
+	s.logger.Printf("Dashboard: http://%s", cfg.WebAddress)
+	s.logger.Printf("DNS: %s", cfg.DNSAddress)
+
+	return httpServer.ListenAndServe()
 }
