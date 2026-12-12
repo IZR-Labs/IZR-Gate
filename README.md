@@ -1,140 +1,140 @@
+# IZR Gate Community
 
-# IZR Gate
+**Local DNS Filtering. Your Network. Your Rules.**
 
-**Network Access Control & Domain Filtering**
+IZR Gate Community is an open-source DNS filtering tool with a local web dashboard.
 
-IZR Gate is a local-first network access control platform designed to provide centralized domain filtering and network policy management through a local web interface.
+Developed by **IZR Labs**.
 
-Developed by **IZR Labs** under **IZR Pro**.
+## Current Status
 
----
+Development build. Not yet production-ready.
 
-## Overview
+## Features
 
-IZR Gate aims to make network-level access control accessible through a straightforward, self-hosted management interface.
+- Local DNS filtering using UDP and TCP.
+- Domain block and allow rules.
+- Subdomain rule matching.
+- Persistent local rule storage.
+- Local web dashboard.
+- DNS activity logging.
+- Rule and activity search.
+- JSON configuration.
+- No mandatory cloud account.
 
-The platform is designed around two operating modes:
+## Not Included
 
-- **DNS Mode:** Domain filtering through a dedicated local DNS service.
-- **Gateway Mode:** Network traffic enforcement through gateway and firewall integration.
+- Gateway/firewall enforcement.
+- Per-device policies.
+- Cloud management.
+- Advanced network traffic inspection.
 
-Both modes are designed to operate independently of an external cloud dashboard.
+## Requirements
 
-## Core Principles
+- Windows, Linux, or macOS.
+- Go 1.24 or a compatible release.
+- Network access to an upstream DNS resolver.
 
-- Local-first architecture
-- Simple deployment and management
-- Centralized network policy control
-- Privacy-focused operation
-- Modular and extensible components
-- Secure configuration by default
+## Default Addresses
 
-## Editions
+Dashboard:
+http://127.0.0.1:8080
 
-### Community
+DNS:
+127.0.0.1:5353
 
-The open-source edition of IZR Gate.
+## Quick Start
 
-Planned capabilities include:
+1. Download the appropriate release when available.
+2. Keep config.json alongside the application.
+3. Run the application.
+4. Open http://127.0.0.1:8080.
+5. Add domain filtering rules.
 
-- Network-wide domain filtering
-- Global blocklists and allowlists
-- Local web dashboard
-- Basic activity logging
-- DNS Mode
-- Gateway Mode
+Example DNS test:
 
-### Pro
+    nslookup example.com 127.0.0.1
 
-A separate commercial edition built around the IZR Gate architecture.
+Note: The default DNS port is 5353.
 
-Planned capabilities include:
+## Configuration
 
-- Per-device access policies
-- Advanced policy management
-- Scheduling and policy profiles
-- Advanced analytics
-- Extended firewall controls
+Example config.json:
 
-Community and Pro will have separate repositories and distributions, with shared core components where appropriate.
+    {
+      "app_name": "IZR Gate Community",
+      "dns_address": "127.0.0.1:5353",
+      "upstream_dns": "1.1.1.1:53",
+      "web_address": "127.0.0.1:8080",
+      "data_directory": "./data",
+      "log_level": "info"
+    }
 
-## Architecture
+Keep the dashboard bound to localhost unless appropriate authentication and access controls are implemented.
 
-The proposed architecture consists of:
+## Data Storage
 
-| Component | Responsibility |
-| --- | --- |
-| Core | Main application logic |
-| DNS Engine | DNS request processing and filtering |
-| Policy Engine | Rule evaluation and policy management |
-| API | Communication between the core and dashboard |
-| Web Dashboard | Local administration interface |
-| Storage | Configuration and activity data |
-| Firewall Integration | Gateway traffic enforcement |
+- data/rules.json
+- data/queries.jsonl
 
-## Technology
+Back up your data directory before upgrading.
 
-Proposed technologies:
+## DNS Limitations
 
-- Go
-- React
-- TypeScript
-- SQLite
-- nftables
-- Docker
+DNS filtering does not prevent all VPN, proxy, or encrypted DNS bypasses.
 
-Technology choices will be finalized during the architecture and research phase.
+Blocked domains receive NXDOMAIN responses.
 
-## Deployment
+Allowed requests are forwarded to the configured upstream resolver.
 
-IZR Gate is intended to support multiple deployment environments.
+## Security
 
-The initial development focus is a cross-platform application architecture, with Linux Gateway integration as an initial network enforcement target.
+Use IZR Gate only on systems and networks you own or are authorized to administer.
 
-Actual network control capabilities depend on operating system support, network configuration, and required privileges.
+Never expose the management dashboard to the public internet.
 
-## Security & Privacy
+See SECURITY.md.
 
-Security and privacy are fundamental design requirements.
+## Development
 
-IZR Gate aims to:
+Run tests:
 
-- Keep management local by default.
-- Avoid unnecessary external data collection.
-- Protect administrative access.
-- Apply least-privilege principles.
-- Maintain transparent configuration and activity records.
+    go test -race ./...
 
-DNS filtering alone cannot guarantee prevention of VPN, encrypted DNS, proxy, or other bypass methods.
+Run static analysis:
 
-## Project Status
+    go vet ./...
 
-**Early development.**
+Build:
 
-The project is currently in its planning and architecture stage.
-
-No production-ready functionality is currently claimed.
+    go build ./...
 
 ## Project Structure
 
-The repository structure and implementation details will evolve as development progresses.
+    cmd/izrgate/
+    internal/api/
+    internal/config/
+    internal/dashboard/
+    internal/dns/
+    internal/filtering/
+    internal/gateway/
+    internal/logs/
+    internal/rules/
+    web/
+    docs/
 
-## Responsible Use
+## Contributing
 
-IZR Gate is intended for networks that users own or are explicitly authorized to administer.
+See CONTRIBUTING.md.
 
-Users are responsible for complying with applicable laws and obtaining appropriate authorization before applying network restrictions.
+## License
 
-## Organization
+A license has not yet been selected.
 
-**IZR Labs**
+Do not assume unrestricted reuse or redistribution until a license is added.
 
-IZR Pro
+## Project
 
-[GitHub Organization](https://github.com/IZR-Labs)
+IZR Labs
 
----
-
-**IZR Gate**
-
-*Control your network. Your rules.*
+Control your network. Your rules.
