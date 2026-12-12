@@ -1,34 +1,37 @@
-
 # Changelog
 
-All notable changes to IZR Gate will be documented here.
+All notable changes to IZR Gate Community.
 
-The project has not published an official release yet.
-
-## Unreleased
+## [Unreleased]
 
 ### Added
-- Initial repository foundation.
-- Product overview.
-- Product requirements.
-- Architecture documentation.
-- DNS Mode design.
-- Gateway Mode design.
-- Security model.
-- Threat model.
-- Community and Pro edition definition.
-- Deployment strategy.
-- Development roadmap.
-- Architecture decision records.
+- Local DNS filtering.
+- Domain block and allow rules.
+- Subdomain rule matching.
+- Local web dashboard.
+- DNS activity logging.
+- Dashboard search.
+- Service health indicator.
+- Cross-platform build workflow.
 
-### Changed
+### Improved
+- API validation.
+- DNS UDP and TCP support.
+- Local data persistence.
+- Dashboard responsiveness.
+- Automated testing.
+- Dependency verification.
 
-None.
+### Security
+- Local-only dashboard defaults.
+- Local configuration and data storage.
+- Gateway Mode remains unimplemented.
 
-### Fixed
+### Limitations
+- Real-world operating system testing remains required.
+- DNS bypass methods are not universally prevented.
+- Cross-platform builds are not yet certified production releases.
 
-None.
+## Release History
 
----
-
-IZR Labs | IZR Pro
+No stable Community release published yet.
