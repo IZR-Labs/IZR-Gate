@@ -2,10 +2,15 @@ package rules
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 )
+
+var ErrInvalidRule = errors.New("invalid domain or action")
 
 type Rule struct {
 	Domain string `json:"domain"`
@@ -27,7 +32,7 @@ func New(path string) *Manager {
 
 func (m *Manager) Load() error {
 	data, err := os.ReadFile(m.path)
-	if os.IsNotExist(err) {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -39,15 +44,22 @@ func (m *Manager) Load() error {
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	loaded := make(map[string]string)
 
 	for _, item := range items {
 		domain := normalize(item.Domain)
-		if domain != "" && (item.Action == "block" || item.Action == "allow") {
-			m.rules[domain] = item.Action
+		if !validDomain(domain) {
+			continue
 		}
+		if item.Action != "block" && item.Action != "allow" {
+			continue
+		}
+		loaded[domain] = item.Action
 	}
+
+	m.mu.Lock()
+	m.rules = loaded
+	m.mu.Unlock()
 
 	return nil
 }
@@ -55,8 +67,9 @@ func (m *Manager) Load() error {
 func (m *Manager) Add(domain, action string) error {
 	domain = normalize(domain)
 
-	if domain == "" || (action != "block" && action != "allow") {
-		return os.ErrInvalid
+	if !validDomain(domain) ||
+		(action != "block" && action != "allow") {
+		return ErrInvalidRule
 	}
 
 	m.mu.Lock()
@@ -67,10 +80,15 @@ func (m *Manager) Add(domain, action string) error {
 }
 
 func (m *Manager) Remove(domain string) error {
+	domain = normalize(domain)
+	if !validDomain(domain) {
+		return ErrInvalidRule
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.rules, normalize(domain))
+	delete(m.rules, domain)
 	return m.saveLocked()
 }
 
@@ -100,16 +118,26 @@ func (m *Manager) List() []Rule {
 	defer m.mu.RUnlock()
 
 	result := make([]Rule, 0, len(m.rules))
+
 	for domain, action := range m.rules {
 		result = append(result, Rule{
 			Domain: domain,
 			Action: action,
 		})
 	}
+
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Domain < result[j].Domain
+	})
+
 	return result
 }
 
 func (m *Manager) saveLocked() error {
+	if err := os.MkdirAll(filepath.Dir(m.path), 0755); err != nil {
+		return err
+	}
+
 	items := make([]Rule, 0, len(m.rules))
 
 	for domain, action := range m.rules {
@@ -119,12 +147,12 @@ func (m *Manager) saveLocked() error {
 		})
 	}
 
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].Domain < items[j].Domain
+	})
+
 	data, err := json.MarshalIndent(items, "", "  ")
 	if err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll("data", 0755); err != nil {
 		return err
 	}
 
@@ -136,4 +164,32 @@ func normalize(domain string) string {
 	domain = strings.TrimSuffix(domain, ".")
 	domain = strings.TrimPrefix(domain, "*.")
 	return domain
+}
+
+func validDomain(domain string) bool {
+	if domain == "" || len(domain) > 253 {
+		return false
+	}
+
+	labels := strings.Split(domain, ".")
+
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+
+		for _, char := range label {
+			if !((char >= 'a' && char <= 'z') ||
+				(char >= '0' && char <= '9') ||
+				char == '-') {
+				return false
+			}
+		}
+	}
+
+	return true
 }
