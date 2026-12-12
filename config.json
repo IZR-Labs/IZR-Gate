@@ -1,0 +1,8 @@
+{
+  "app_name": "IZR Gate",
+  "dns_address": "127.0.0.1:5353",
+  "upstream_dns": "1.1.1.1:53",
+  "web_address": "127.0.0.1:8080",
+  "data_directory": "./data",
+  "log_level": "info"
+}
