@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IZR Gate</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <aside class="sidebar">
+        <div class="brand">IZR <span>GATE</span></div>
+        <p class="subtitle">COMMUNITY EDITION</p>
+        <nav>
+            <a class="active" href="#overview">Overview</a>
+            <a href="#rules">Domain Rules</a>
+            <a href="#logs">DNS Logs</a>
+        </nav>
+        <div class="sidebar-footer">IZR Labs</div>
+    </aside>
+
+    <main>
+        <header>
+            <div>
+                <p class="eyebrow">NETWORK SECURITY</p>
+                <h1>Dashboard</h1>
+            </div>
+            <div class="status"><span></span> LOCAL INSTANCE</div>
+        </header>
+
+        <section id="overview">
+            <div class="stats">
+                <article class="stat">
+                    <p>Total Rules</p>
+                    <h2 id="rule-count">0</h2>
+                </article>
+                <article class="stat">
+                    <p>Blocked Requests</p>
+                    <h2 id="blocked-count">0</h2>
+                </article>
+                <article class="stat">
+                    <p>Allowed Requests</p>
+                    <h2 id="allowed-count">0</h2>
+                </article>
+            </div>
+        </section>
+
+        <section id="rules" class="panel">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">FILTERING</p>
+                    <h2>Domain Rules</h2>
+                </div>
+                <button onclick="loadRules()">Refresh</button>
+            </div>
+
+            <form id="rule-form">
+                <input id="domain" placeholder="example.com" required>
+                <select id="action">
+                    <option value="block">Block</option>
+                    <option value="allow">Allow</option>
+                </select>
+                <button type="submit">Add Rule</button>
+            </form>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Domain</th>
+                            <th>Action</th>
+                            <th>Operation</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rules-list"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="logs" class="panel">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">ACTIVITY</p>
+                    <h2>DNS Query Logs</h2>
+                </div>
+                <button onclick="loadLogs()">Refresh</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Domain</th>
+                            <th>Action</th>
+                            <th>Client</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logs-list"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <footer>IZR Gate Community · IZR Labs</footer>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
