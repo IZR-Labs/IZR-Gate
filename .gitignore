@@ -1,0 +1,56 @@
+
+# Go
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+coverage.out
+
+# Frontend
+node_modules/
+web/dist/
+web/build/
+web/.vite/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Local configuration
+config.local.yaml
+config.local.json
+
+# Database
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# Backups
+*.backup
+*.bak
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Operating systems
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+tmp/
+temp/
+.cache/
