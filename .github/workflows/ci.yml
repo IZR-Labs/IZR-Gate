@@ -2,12 +2,14 @@ name: IZR Gate CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   pull_request:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -23,6 +25,21 @@ jobs:
         with:
           go-version: "1.24.x"
           cache: true
+
+      - name: Generate dependency checksums
+        run: go mod tidy
+
+      - name: Save dependency files
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git diff --quiet -- go.mod go.sum; then
+            git add go.mod go.sum
+            git commit -m "chore: update Go dependency checksums"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Resolve dependencies
         run: go mod download
@@ -40,7 +57,7 @@ jobs:
         run: go build ./...
 
   cross-build:
-    name: Package ${{ matrix.goos }}-${{ matrix.goarch }}
+    name: Cross Build (${{ matrix.goos }}-${{ matrix.goarch }})
     runs-on: ubuntu-latest
     needs: test
 
@@ -50,19 +67,19 @@ jobs:
         include:
           - goos: linux
             goarch: amd64
-            extension: ""
+            ext: ""
           - goos: linux
             goarch: arm64
-            extension: ""
+            ext: ""
           - goos: windows
             goarch: amd64
-            extension: ".exe"
+            ext: ".exe"
           - goos: darwin
             goarch: amd64
-            extension: ""
+            ext: ""
           - goos: darwin
             goarch: arm64
-            extension: ""
+            ext: ""
 
     steps:
       - name: Checkout
@@ -74,32 +91,31 @@ jobs:
           go-version: "1.24.x"
           cache: true
 
-      - name: Build application
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Build binary
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
         run: |
           mkdir -p dist/package
-
           go build -trimpath -ldflags="-s -w" \
-            -o "dist/package/izrgate${{ matrix.extension }}" \
+            -o "dist/package/izrgate${{ matrix.ext }}" \
             ./cmd/izrgate
 
-      - name: Include application files
+      - name: Package application
         run: |
           cp config.json dist/package/
           cp -r web dist/package/
-
-      - name: Package
-        run: |
           cd dist
-          zip -r "izr-gate-${{ matrix.goos }}-${{ matrix.goarch }}.zip" package
+          zip -r "izrgate-${{ matrix.goos }}-${{ matrix.goarch }}.zip" package
 
-      - name: Upload artifact
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: izr-gate-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/izr-gate-${{ matrix.goos }}-${{ matrix.goarch }}.zip
+          name: izrgate-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/izrgate-${{ matrix.goos }}-${{ matrix.goarch }}.zip
           if-no-files-found: error
           retention-days: 14
