@@ -30,6 +30,38 @@ func New(path string) *Manager {
 	}
 }
 
+func normalize(domain string) string {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	domain = strings.TrimSuffix(domain, ".")
+	domain = strings.TrimPrefix(domain, "*.")
+	return domain
+}
+
+func validDomain(domain string) bool {
+	if len(domain) == 0 || len(domain) > 253 {
+		return false
+	}
+
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+
+		for _, c := range label {
+			if !((c >= 'a' && c <= 'z') ||
+				(c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
 func (m *Manager) Load() error {
 	data, err := os.ReadFile(m.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -48,13 +80,10 @@ func (m *Manager) Load() error {
 
 	for _, item := range items {
 		domain := normalize(item.Domain)
-		if !validDomain(domain) {
-			continue
+		if validDomain(domain) &&
+			(item.Action == "block" || item.Action == "allow") {
+			loaded[domain] = item.Action
 		}
-		if item.Action != "block" && item.Action != "allow" {
-			continue
-		}
-		loaded[domain] = item.Action
 	}
 
 	m.mu.Lock()
@@ -81,6 +110,7 @@ func (m *Manager) Add(domain, action string) error {
 
 func (m *Manager) Remove(domain string) error {
 	domain = normalize(domain)
+
 	if !validDomain(domain) {
 		return ErrInvalidRule
 	}
@@ -103,11 +133,11 @@ func (m *Manager) Action(domain string) string {
 			return action
 		}
 
-		index := strings.IndexByte(current, '.')
-		if index < 0 {
+		i := strings.IndexByte(current, '.')
+		if i < 0 {
 			break
 		}
-		current = current[index+1:]
+		current = current[i+1:]
 	}
 
 	return ""
@@ -141,10 +171,7 @@ func (m *Manager) saveLocked() error {
 	items := make([]Rule, 0, len(m.rules))
 
 	for domain, action := range m.rules {
-		items = append(items, Rule{
-			Domain: domain,
-			Action: action,
-		})
+		items = append(items, Rule{Domain: domain, Action: action})
 	}
 
 	sort.Slice(items, func(i, j int) bool {
@@ -156,40 +183,10 @@ func (m *Manager) saveLocked() error {
 		return err
 	}
 
-	return os.WriteFile(m.path, data, 0600)
-}
-
-func normalize(domain string) string {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	domain = strings.TrimSuffix(domain, ".")
-	domain = strings.TrimPrefix(domain, "*.")
-	return domain
-}
-
-func validDomain(domain string) bool {
-	if domain == "" || len(domain) > 253 {
-		return false
+	tmp := m.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return err
 	}
 
-	labels := strings.Split(domain, ".")
-
-	for _, label := range labels {
-		if len(label) == 0 || len(label) > 63 {
-			return false
-		}
-
-		if label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-
-		for _, char := range label {
-			if !((char >= 'a' && char <= 'z') ||
-				(char >= '0' && char <= '9') ||
-				char == '-') {
-				return false
-			}
-		}
-	}
-
-	return true
+	return os.Rename(tmp, m.path)
 }
