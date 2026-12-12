@@ -1,12 +1,14 @@
+
 package dns
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net"
 	"time"
 
-	"github.com/miekg/dns"
+	mdns "github.com/miekg/dns"
 
 	"github.com/izr-labs/izr-gate/internal/filtering"
 	"github.com/izr-labs/izr-gate/internal/logs"
@@ -31,46 +33,49 @@ func New(address, upstream string, filter *filtering.Engine, logger *logs.Logger
 func (s *Server) Start() error {
 	udpConn, err := net.ListenPacket("udp", s.Address)
 	if err != nil {
-		return fmt.Errorf("DNS UDP listen: %w", err)
+		return fmt.Errorf("DNS UDP listener: %w", err)
 	}
 
 	tcpListener, err := net.Listen("tcp", s.Address)
 	if err != nil {
-		_ = udpConn.Close()
-		return fmt.Errorf("DNS TCP listen: %w", err)
+		udpConn.Close()
+		return fmt.Errorf("DNS TCP listener: %w", err)
 	}
 
-	udpServer := &dns.Server{
+	udpServer := &mdns.Server{
 		PacketConn: udpConn,
-		Handler:    dns.HandlerFunc(s.handle),
+		Handler:    mdns.HandlerFunc(s.handle),
 	}
 
-	tcpServer := &dns.Server{
+	tcpServer := &mdns.Server{
 		Listener: tcpListener,
-		Handler:  dns.HandlerFunc(s.handle),
+		Handler:  mdns.HandlerFunc(s.handle),
 	}
 
-	errCh := make(chan error, 2)
+	errorsChannel := make(chan error, 2)
 
 	go func() {
-		errCh <- udpServer.ActivateAndServe()
+		errorsChannel <- udpServer.ActivateAndServe()
 	}()
 
 	go func() {
-		errCh <- tcpServer.ActivateAndServe()
+		errorsChannel <- tcpServer.ActivateAndServe()
 	}()
 
 	log.Printf("DNS UDP/TCP listening on %s", s.Address)
 
-	err = <-errCh
+	err = <-errorsChannel
 
-	_ = udpServer.Shutdown()
-	_ = tcpServer.Shutdown()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	_ = udpServer.ShutdownContext(ctx)
+	_ = tcpServer.ShutdownContext(ctx)
 
 	return err
 }
 
-func (s *Server) handle(w dns.ResponseWriter, r *dns.Msg) {
+func (s *Server) handle(w mdns.ResponseWriter, r *mdns.Msg) {
 	if len(r.Question) == 0 {
 		return
 	}
@@ -81,25 +86,25 @@ func (s *Server) handle(w dns.ResponseWriter, r *dns.Msg) {
 	clientHost, _, _ := net.SplitHostPort(w.RemoteAddr().String())
 
 	if s.Filter != nil && s.Filter.IsBlocked(domain) {
-		response := new(dns.Msg)
+		response := new(mdns.Msg)
 		response.SetReply(r)
-		response.Rcode = dns.RcodeNameError
+		response.Rcode = mdns.RcodeNameError
 
 		_ = w.WriteMsg(response)
 		s.record(domain, "blocked", clientHost)
 		return
 	}
 
-	client := &dns.Client{
+	client := &mdns.Client{
 		Net:     "udp",
 		Timeout: 4 * time.Second,
 	}
 
 	response, _, err := client.Exchange(r, s.Upstream)
 	if err != nil {
-		failure := new(dns.Msg)
+		failure := new(mdns.Msg)
 		failure.SetReply(r)
-		failure.Rcode = dns.RcodeServerFailure
+		failure.Rcode = mdns.RcodeServerFailure
 		_ = w.WriteMsg(failure)
 		return
 	}
@@ -118,6 +123,6 @@ func (s *Server) record(domain, action, client string) {
 		Action: action,
 		Client: client,
 	}); err != nil {
-		log.Printf("DNS log error: %v", err)
+		log.Printf("DNS logging error: %v", err)
 	}
 }
