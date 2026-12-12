@@ -2,33 +2,30 @@ name: IZR Gate CI
 
 on:
   push:
-    branches:
-      - main
-
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: Build and Test
-
+    name: Test and Analyze
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.24.x"
+          cache: true
 
       - name: Resolve dependencies
-        run: go mod tidy
+        run: go mod download
 
       - name: Verify dependencies
         run: go mod verify
@@ -41,3 +38,68 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+  cross-build:
+    name: Package ${{ matrix.goos }}-${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    needs: test
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            extension: ""
+          - goos: linux
+            goarch: arm64
+            extension: ""
+          - goos: windows
+            goarch: amd64
+            extension: ".exe"
+          - goos: darwin
+            goarch: amd64
+            extension: ""
+          - goos: darwin
+            goarch: arm64
+            extension: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: true
+
+      - name: Build application
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 0
+        run: |
+          mkdir -p dist/package
+
+          go build -trimpath -ldflags="-s -w" \
+            -o "dist/package/izrgate${{ matrix.extension }}" \
+            ./cmd/izrgate
+
+      - name: Include application files
+        run: |
+          cp config.json dist/package/
+          cp -r web dist/package/
+
+      - name: Package
+        run: |
+          cd dist
+          zip -r "izr-gate-${{ matrix.goos }}-${{ matrix.goarch }}.zip" package
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: izr-gate-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/izr-gate-${{ matrix.goos }}-${{ matrix.goarch }}.zip
+          if-no-files-found: error
+          retention-days: 14
