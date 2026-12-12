@@ -1,75 +1,123 @@
-package server
+package dns
 
 import (
+	"fmt"
 	"log"
-	"net/http"
-	"os"
-	"path/filepath"
+	"net"
 	"time"
 
-	"github.com/izr-labs/izr-gate/internal/api"
-	"github.com/izr-labs/izr-gate/internal/config"
-	"github.com/izr-labs/izr-gate/internal/dashboard"
-	dnsengine "github.com/izr-labs/izr-gate/internal/dns"
+	"github.com/miekg/dns"
+
 	"github.com/izr-labs/izr-gate/internal/filtering"
 	"github.com/izr-labs/izr-gate/internal/logs"
-	"github.com/izr-labs/izr-gate/internal/rules"
 )
 
 type Server struct {
-	logger *log.Logger
+	Address  string
+	Upstream string
+	Filter   *filtering.Engine
+	Logger   *logs.Logger
 }
 
-func New(logger *log.Logger) *Server {
-	return &Server{logger: logger}
+func New(address, upstream string, filter *filtering.Engine, logger *logs.Logger) *Server {
+	return &Server{
+		Address:  address,
+		Upstream: upstream,
+		Filter:   filter,
+		Logger:   logger,
+	}
 }
 
-func (s *Server) Run() error {
-	cfg, err := config.Load("config.json")
+func (s *Server) Start() error {
+	udpConn, err := net.ListenPacket("udp", s.Address)
 	if err != nil {
-		return err
+		return fmt.Errorf("DNS UDP listen: %w", err)
 	}
 
-	if err := os.MkdirAll(cfg.DataDirectory, 0755); err != nil {
-		return err
+	tcpListener, err := net.Listen("tcp", s.Address)
+	if err != nil {
+		_ = udpConn.Close()
+		return fmt.Errorf("DNS TCP listen: %w", err)
 	}
 
-	ruleManager := rules.New(filepath.Join(cfg.DataDirectory, "rules.json"))
-	if err := ruleManager.Load(); err != nil {
-		return err
+	udpServer := &dns.Server{
+		PacketConn: udpConn,
+		Handler:    dns.HandlerFunc(s.handle),
 	}
 
-	appLogs := logs.New(filepath.Join(cfg.DataDirectory, "queries.jsonl"))
-	filter := filtering.New(ruleManager)
+	tcpServer := &dns.Server{
+		Listener: tcpListener,
+		Handler:  dns.HandlerFunc(s.handle),
+	}
 
-	dnsServer := dnsengine.New(
-		cfg.DNSAddress,
-		cfg.UpstreamDNS,
-		filter,
-		appLogs,
-	)
+	errCh := make(chan error, 2)
 
 	go func() {
-		if err := dnsServer.Start(); err != nil {
-			s.logger.Printf("DNS server stopped: %v", err)
-		}
+		errCh <- udpServer.ActivateAndServe()
 	}()
 
-	apiHandler := api.New(ruleManager, appLogs)
+	go func() {
+		errCh <- tcpServer.ActivateAndServe()
+	}()
 
-	mux := http.NewServeMux()
-	mux.Handle("/api/", apiHandler.Handler())
-	mux.Handle("/", dashboard.Handler("web"))
+	log.Printf("DNS UDP/TCP listening on %s", s.Address)
 
-	httpServer := &http.Server{
-		Addr:              cfg.WebAddress,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
+	err = <-errCh
+
+	_ = udpServer.Shutdown()
+	_ = tcpServer.Shutdown()
+
+	return err
+}
+
+func (s *Server) handle(w dns.ResponseWriter, r *dns.Msg) {
+	if len(r.Question) == 0 {
+		return
 	}
 
-	s.logger.Printf("%s starting", cfg.AppName)
-	s.logger.Printf("Dashboard: http://%s", cfg.WebAddress)
-	s.logger.Printf("DNS: %s", cfg.DNSAddress)
+	question := r.Question[0]
+	domain := question.Name
 
-	return httpServer.ListenAndServe()
+	clientHost, _, _ := net.SplitHostPort(w.RemoteAddr().String())
+
+	if s.Filter != nil && s.Filter.IsBlocked(domain) {
+		response := new(dns.Msg)
+		response.SetReply(r)
+		response.Rcode = dns.RcodeNameError
+
+		_ = w.WriteMsg(response)
+		s.record(domain, "blocked", clientHost)
+		return
+	}
+
+	client := &dns.Client{
+		Net:     "udp",
+		Timeout: 4 * time.Second,
+	}
+
+	response, _, err := client.Exchange(r, s.Upstream)
+	if err != nil {
+		failure := new(dns.Msg)
+		failure.SetReply(r)
+		failure.Rcode = dns.RcodeServerFailure
+		_ = w.WriteMsg(failure)
+		return
+	}
+
+	_ = w.WriteMsg(response)
+	s.record(domain, "allowed", clientHost)
+}
+
+func (s *Server) record(domain, action, client string) {
+	if s.Logger == nil {
+		return
+	}
+
+	if err := s.Logger.Record(logs.Entry{
+		Domain: domain,
+		Action: action,
+		Client: client,
+	}); err != nil {
+		log.Printf("DNS log error: %v", err)
+	}
 }
