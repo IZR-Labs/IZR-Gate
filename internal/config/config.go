@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -17,7 +18,7 @@ type Config struct {
 
 func Default() Config {
 	return Config{
-		AppName:       "IZR Gate",
+		AppName:       "IZR Gate Community",
 		DNSAddress:    "127.0.0.1:5353",
 		UpstreamDNS:   "1.1.1.1:53",
 		WebAddress:    "127.0.0.1:8080",
@@ -30,7 +31,7 @@ func Load(path string) (Config, error) {
 	cfg := Default()
 
 	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	if errors.Is(err, os.ErrNotExist) {
 		return cfg, nil
 	}
 	if err != nil {
@@ -39,6 +40,11 @@ func Load(path string) (Config, error) {
 
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, err
+	}
+
+	if cfg.DNSAddress == "" || cfg.UpstreamDNS == "" ||
+		cfg.WebAddress == "" || cfg.DataDirectory == "" {
+		return Config{}, errors.New("required configuration value is empty")
 	}
 
 	return cfg, nil
