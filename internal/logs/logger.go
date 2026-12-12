@@ -72,7 +72,7 @@ func (l *Logger) List(limit int) ([]Entry, error) {
 
 	for scanner.Scan() {
 		var entry Entry
-		if err := json.Unmarshal(scanner.Bytes(), &entry); err == nil {
+		if json.Unmarshal(scanner.Bytes(), &entry) == nil {
 			entries = append(entries, entry)
 		}
 	}
