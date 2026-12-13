@@ -11,7 +11,7 @@ names, logos, visual identity, and other branding elements.
 The software source code is licensed separately under the
 Apache License, Version 2.0.
 
-## 2. Protected Names and Branding
+## 2. Names and Branding
 
 The following names and branding elements are associated with IZR Labs:
 
@@ -22,7 +22,7 @@ The following names and branding elements are associated with IZR Labs:
 - IZR Pro
 - Official IZR Labs logos and visual identity assets
 
-This notice does not claim that these marks are registered trademarks.
+This policy does not claim that these marks are registered trademarks.
 
 ## 3. No Trademark License
 
@@ -70,5 +70,7 @@ IZRLabs@proton.me
 ## 8. Contact
 
 IZR Labs
+
 GitHub: https://github.com/IZR-Labs
+
 Email: IZRLabs@proton.me
