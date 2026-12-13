@@ -1,3 +1,4 @@
+
 package dns
 
 import (
@@ -14,6 +15,8 @@ import (
 	"github.com/izr-labs/izr-gate/internal/filtering"
 	"github.com/izr-labs/izr-gate/internal/logs"
 )
+
+const upstreamTimeout = 4 * time.Second
 
 type Server struct {
 	Address  string
@@ -38,7 +41,7 @@ func New(address, upstream string, filter *filtering.Engine, logger *logs.Logger
 	}
 }
 
-// Start opens UDP and TCP listeners before returning.
+// Start opens both UDP and TCP listeners before returning.
 func (s *Server) Start() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,18 +142,35 @@ func (s *Server) Shutdown() error {
 }
 
 func (s *Server) handle(w dns.ResponseWriter, req *dns.Msg) {
-	if req == nil || len(req.Question) == 0 {
+	if req == nil {
+		return
+	}
+
+	if req.Opcode != dns.OpcodeQuery {
+		s.writeFailure(w, req, dns.RcodeNotImplemented)
+		return
+	}
+
+	if len(req.Question) != 1 {
+		s.writeFailure(w, req, dns.RcodeFormatError)
 		return
 	}
 
 	question := req.Question[0]
-	domain := strings.TrimSuffix(strings.ToLower(question.Name), ".")
+	domain := strings.TrimSuffix(
+		strings.ToLower(question.Name),
+		".",
+	)
 
 	if domain == "" {
+		s.writeFailure(w, req, dns.RcodeFormatError)
 		return
 	}
 
-	client := w.RemoteAddr().String()
+	client := ""
+	if remote := w.RemoteAddr(); remote != nil {
+		client = remote.String()
+	}
 
 	if s.Filter != nil && s.Filter.IsBlocked(domain) {
 		response := new(dns.Msg)
@@ -159,33 +179,25 @@ func (s *Server) handle(w dns.ResponseWriter, req *dns.Msg) {
 
 		if err := w.WriteMsg(response); err != nil {
 			log.Printf("DNS blocked response error: %v", err)
+			return
 		}
 
 		s.record(domain, "blocked", client)
 		return
 	}
 
-	clientDNS := &dns.Client{
-		Net:     "udp",
-		Timeout: 4 * time.Second,
-	}
-
-	response, _, err := clientDNS.Exchange(req, s.Upstream)
+	response, err := s.exchangeUpstream(req)
 	if err != nil {
 		log.Printf("DNS upstream error for %s: %v", domain, err)
 		s.record(domain, "error", client)
-
-		failure := new(dns.Msg)
-		failure.SetReply(req)
-		failure.Rcode = dns.RcodeServerFailure
-
-		if writeErr := w.WriteMsg(failure); writeErr != nil {
-			log.Printf("DNS failure response error: %v", writeErr)
-		}
+		s.writeFailure(w, req, dns.RcodeServerFailure)
 		return
 	}
 
 	if response == nil {
+		log.Printf("DNS upstream returned an empty response for %s", domain)
+		s.record(domain, "error", client)
+		s.writeFailure(w, req, dns.RcodeServerFailure)
 		return
 	}
 
@@ -195,6 +207,59 @@ func (s *Server) handle(w dns.ResponseWriter, req *dns.Msg) {
 	}
 
 	s.record(domain, "allowed", client)
+}
+
+// exchangeUpstream uses UDP first and retries over TCP when the
+// upstream response is truncated.
+func (s *Server) exchangeUpstream(req *dns.Msg) (*dns.Msg, error) {
+	udpClient := &dns.Client{
+		Net:     "udp",
+		Timeout: upstreamTimeout,
+	}
+
+	response, _, err := udpClient.Exchange(req, s.Upstream)
+	if err != nil {
+		return nil, err
+	}
+
+	if response == nil {
+		return nil, errors.New("upstream returned no DNS response")
+	}
+
+	if !response.Truncated {
+		return response, nil
+	}
+
+	log.Printf("DNS response was truncated; retrying %s over TCP", s.Upstream)
+
+	tcpClient := &dns.Client{
+		Net:     "tcp",
+		Timeout: upstreamTimeout,
+	}
+
+	response, _, err = tcpClient.Exchange(req, s.Upstream)
+	if err != nil {
+		return nil, fmt.Errorf("TCP retry after truncated UDP response: %w", err)
+	}
+
+	if response == nil {
+		return nil, errors.New("TCP upstream returned no DNS response")
+	}
+
+	return response, nil
+}
+
+func (s *Server) writeFailure(
+	w dns.ResponseWriter,
+	req *dns.Msg,
+	rcode int,
+) {
+	response := new(dns.Msg)
+	response.SetRcode(req, rcode)
+
+	if err := w.WriteMsg(response); err != nil {
+		log.Printf("DNS failure response error: %v", err)
+	}
 }
 
 func (s *Server) record(domain, action, client string) {
