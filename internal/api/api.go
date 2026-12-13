@@ -1,3 +1,4 @@
+
 package api
 
 import (
@@ -39,6 +40,11 @@ func (a *API) Handler() http.Handler {
 			return
 		}
 
+		if !isLoopbackHost(r.Host) {
+			writeError(w, http.StatusForbidden, "local host only")
+			return
+		}
+
 		if !sameOrigin(r) {
 			writeError(w, http.StatusForbidden, "origin rejected")
 			return
@@ -59,8 +65,54 @@ func isLoopbackRequest(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// isLoopbackHost accepts only localhost and loopback IP addresses.
+// Arbitrary hostnames are rejected, even if they resolve to 127.0.0.1.
+func isLoopbackHost(authority string) bool {
+	if authority == "" {
+		return false
+	}
+
+	parsed, err := url.Parse("//" + authority)
+	if err != nil {
+		return false
+	}
+
+	if parsed.Host != authority ||
+		parsed.User != nil ||
+		parsed.Path != "" ||
+		parsed.RawQuery != "" ||
+		parsed.Fragment != "" {
+		return false
+	}
+
+	if strings.HasSuffix(authority, ":") {
+		return false
+	}
+
+	host := parsed.Hostname()
+	if host == "" {
+		return false
+	}
+
+	if port := parsed.Port(); port != "" {
+		value, err := strconv.Atoi(port)
+		if err != nil || value < 1 || value > 65535 {
+			return false
+		}
+	}
+
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func sameOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
+
+	// Non-browser clients may not send Origin.
 	if origin == "" {
 		return true
 	}
@@ -70,7 +122,29 @@ func sameOrigin(r *http.Request) bool {
 		return false
 	}
 
-	return strings.EqualFold(parsed.Host, r.Host)
+	if parsed.User != nil ||
+		parsed.Host == "" ||
+		parsed.Opaque != "" ||
+		parsed.Path != "" ||
+		parsed.RawQuery != "" ||
+		parsed.Fragment != "" {
+		return false
+	}
+
+	expectedScheme := "http"
+	if r.TLS != nil {
+		expectedScheme = "https"
+	}
+
+	if !strings.EqualFold(parsed.Scheme, expectedScheme) {
+		return false
+	}
+
+	if !strings.EqualFold(parsed.Host, r.Host) {
+		return false
+	}
+
+	return true
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +244,6 @@ func (a *API) handleLogs(w http.ResponseWriter, r *http.Request) {
 
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		value, err := strconv.Atoi(raw)
-
 		if err != nil || value < 1 || value > 1000 {
 			writeError(w, http.StatusBadRequest, "limit must be between 1 and 1000")
 			return
@@ -208,7 +281,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 	}
 
 	var extra any
-
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err == nil {
 			return errors.New("request must contain only one JSON object")
