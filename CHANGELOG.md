@@ -1,37 +1,33 @@
+
 # Changelog
 
-All notable changes to IZR Gate Community.
+All notable changes to IZR Gate are documented here.
 
 ## [Unreleased]
 
-### Added
-- Local DNS filtering.
-- Domain block and allow rules.
-- Subdomain rule matching.
-- Local web dashboard.
-- DNS activity logging.
-- Dashboard search.
-- Service health indicator.
-- Cross-platform build workflow.
+- Planned improvements and fixes for upcoming releases.
 
-### Improved
-- API validation.
-- DNS UDP and TCP support.
-- Local data persistence.
-- Dashboard responsiveness.
-- Automated testing.
-- Dependency verification.
+## [0.1.0] - 2026-12-13
+
+### Added
+- DNS filtering over UDP and TCP.
+- Domain block and allow rules.
+- Persistent rule storage.
+- DNS activity logging.
+- Local management API.
+- Local web dashboard.
+- DNS server integration tests.
+- API and DNS end-to-end integration tests.
+- Cross-platform CI build targets.
 
 ### Security
-- Local-only dashboard defaults.
-- Local configuration and data storage.
-- Gateway Mode remains unimplemented.
+- Loopback-oriented default listener configuration.
+- Local API request validation.
+- Dashboard security response headers.
+- Restricted local management endpoints.
 
 ### Limitations
-- Real-world operating system testing remains required.
-- DNS bypass methods are not universally prevented.
-- Cross-platform builds are not yet certified production releases.
-
-## Release History
-
-No stable Community release published yet.
+- Gateway Mode is not implemented.
+- Per-device policies are not available.
+- Remote dashboard access is not production-ready.
+- No production stability guarantee.
