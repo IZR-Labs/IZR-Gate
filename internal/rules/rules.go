@@ -1,3 +1,4 @@
+
 package rules
 
 import (
@@ -53,13 +54,24 @@ func validDomain(domain string) bool {
 
 		for _, c := range label {
 			if !((c >= 'a' && c <= 'z') ||
-				(c >= '0' && c <= '9') || c == '-') {
+				(c >= '0' && c <= '9') ||
+				c == '-') {
 				return false
 			}
 		}
 	}
 
 	return true
+}
+
+func cloneRules(source map[string]string) map[string]string {
+	result := make(map[string]string, len(source))
+
+	for domain, action := range source {
+		result[domain] = action
+	}
+
+	return result
 }
 
 func (m *Manager) Load() error {
@@ -80,10 +92,16 @@ func (m *Manager) Load() error {
 
 	for _, item := range items {
 		domain := normalize(item.Domain)
-		if validDomain(domain) &&
-			(item.Action == "block" || item.Action == "allow") {
-			loaded[domain] = item.Action
+
+		if !validDomain(domain) {
+			continue
 		}
+
+		if item.Action != "block" && item.Action != "allow" {
+			continue
+		}
+
+		loaded[domain] = item.Action
 	}
 
 	m.mu.Lock()
@@ -104,8 +122,15 @@ func (m *Manager) Add(domain, action string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.rules[domain] = action
-	return m.saveLocked()
+	next := cloneRules(m.rules)
+	next[domain] = action
+
+	if err := m.persistLocked(next); err != nil {
+		return err
+	}
+
+	m.rules = next
+	return nil
 }
 
 func (m *Manager) Remove(domain string) error {
@@ -118,8 +143,15 @@ func (m *Manager) Remove(domain string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.rules, domain)
-	return m.saveLocked()
+	next := cloneRules(m.rules)
+	delete(next, domain)
+
+	if err := m.persistLocked(next); err != nil {
+		return err
+	}
+
+	m.rules = next
+	return nil
 }
 
 func (m *Manager) Action(domain string) string {
@@ -137,6 +169,7 @@ func (m *Manager) Action(domain string) string {
 		if i < 0 {
 			break
 		}
+
 		current = current[i+1:]
 	}
 
@@ -163,15 +196,29 @@ func (m *Manager) List() []Rule {
 	return result
 }
 
+// saveLocked persists the current in-memory rules.
+// Callers must hold m.mu.
 func (m *Manager) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(m.path), 0755); err != nil {
+	return m.persistLocked(m.rules)
+}
+
+// persistLocked writes a complete snapshot to a temporary file
+// and replaces the destination only after the write succeeds.
+// Callers must hold m.mu.
+func (m *Manager) persistLocked(source map[string]string) error {
+	directory := filepath.Dir(m.path)
+
+	if err := os.MkdirAll(directory, 0700); err != nil {
 		return err
 	}
 
-	items := make([]Rule, 0, len(m.rules))
+	items := make([]Rule, 0, len(source))
 
-	for domain, action := range m.rules {
-		items = append(items, Rule{Domain: domain, Action: action})
+	for domain, action := range source {
+		items = append(items, Rule{
+			Domain: domain,
+			Action: action,
+		})
 	}
 
 	sort.Slice(items, func(i, j int) bool {
@@ -183,10 +230,36 @@ func (m *Manager) saveLocked() error {
 		return err
 	}
 
-	tmp := m.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
+	file, err := os.CreateTemp(directory, ".izr-gate-rules-*.tmp")
+	if err != nil {
 		return err
 	}
 
-	return os.Rename(tmp, m.path)
+	tempPath := file.Name()
+	defer os.Remove(tempPath)
+
+	if err := file.Chmod(0600); err != nil {
+		_ = file.Close()
+		return err
+	}
+
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+
+	if err := file.Close(); err != nil {
+		return err
+	}
+
+	if err := os.Rename(tempPath, m.path); err != nil {
+		return err
+	}
+
+	return nil
 }
