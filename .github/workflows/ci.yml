@@ -1,3 +1,4 @@
+
 name: IZR Gate CI
 
 on:
@@ -7,41 +8,45 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: izr-gate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Test and Analyze
+    name: Test and Validate
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v5
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - name: Set up Go
+        uses: actions/setup-go@v6
         with:
-          go-version: "1.24.x"
+          go-version-file: go.mod
           cache: true
 
-      - name: Generate dependency checksums
+      - name: Resolve dependencies
         run: go mod tidy
 
-      - name: Save dependency files
-        if: github.event_name == 'push'
+      - name: Commit dependency updates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
           if ! git diff --quiet -- go.mod go.sum; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add go.mod go.sum
             git commit -m "chore: update Go dependency checksums"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            git push
           fi
 
-      - name: Resolve dependencies
+      - name: Download dependencies
         run: go mod download
 
       - name: Verify dependencies
@@ -50,85 +55,81 @@ jobs:
       - name: Run tests
         run: go test -race -count=1 ./...
 
-      - name: Static analysis
+      - name: Run static analysis
         run: go vet ./...
 
-      - name: Build
+      - name: Build all packages
         run: go build ./...
 
+      - name: Build Linux AMD64
+        run: |
+          mkdir -p dist
+          GOOS=linux GOARCH=amd64 go build -o dist/izrgate-linux-amd64 ./cmd/izrgate
+
+      - name: Upload Linux AMD64
+        uses: actions/upload-artifact@v4
+        with:
+          name: izrgate-linux-amd64
+          path: dist/izrgate-linux-amd64
+          if-no-files-found: error
+
   cross-build:
-    name: Cross Build (${{ matrix.goos }}-${{ matrix.goarch }})
+    name: Cross Build
     runs-on: ubuntu-latest
-    needs: test
 
     strategy:
       fail-fast: false
       matrix:
         include:
-          - goos: linux
-            goarch: amd64
-            ext: ""
-
-          - goos: linux
-            goarch: arm64
-            ext: ""
-
-          - goos: windows
-            goarch: amd64
-            ext: ".exe"
-
-          - goos: darwin
-            goarch: amd64
-            ext: ""
-
-          - goos: darwin
-            goarch: arm64
-            ext: ""
+          - os: linux
+            arch: arm64
+          - os: windows
+            arch: amd64
+          - os: darwin
+            arch: amd64
+          - os: darwin
+            arch: arm64
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v5
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - name: Set up Go
+        uses: actions/setup-go@v6
         with:
-          go-version: "1.24.x"
+          go-version-file: go.mod
           cache: true
 
-      - name: Generate dependency checksums
+      - name: Resolve dependencies
         run: go mod tidy
 
-      - name: Resolve dependencies
+      - name: Download dependencies
         run: go mod download
 
       - name: Verify dependencies
         run: go mod verify
 
       - name: Build binary
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
+        shell: bash
         run: |
-          mkdir -p dist/package
+          mkdir -p dist
 
-          go build -trimpath -ldflags="-s -w" \
-            -o "dist/package/izrgate${{ matrix.ext }}" \
+          EXT=""
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            EXT=".exe"
+          fi
+
+          GOOS=${{ matrix.os }} \
+          GOARCH=${{ matrix.arch }} \
+          go build \
+            -trimpath \
+            -ldflags="-s -w" \
+            -o "dist/izrgate-${{ matrix.os }}-${{ matrix.arch }}${EXT}" \
             ./cmd/izrgate
 
-      - name: Package application
-        run: |
-          cp config.json dist/package/
-          cp -r web dist/package/
-
-          cd dist
-
-          zip -r "izrgate-${{ matrix.goos }}-${{ matrix.goarch }}.zip" package
-
-      - name: Upload build artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: izrgate-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/izrgate-${{ matrix.goos }}-${{ matrix.goarch }}.zip
+          name: izrgate-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/*
           if-no-files-found: error
-          retention-days: 14
