@@ -1,33 +1,42 @@
-
 # Changelog
 
-All notable changes to IZR Gate are documented here.
+All notable changes to IZR Gate are documented in this file.
+
+This project follows a simple release-based changelog.
 
 ## [Unreleased]
 
-- Planned improvements and fixes for upcoming releases.
-
-## [0.1.0] - 2026-12-13
-
 ### Added
+
 - DNS filtering over UDP and TCP.
 - Domain block and allow rules.
-- Persistent rule storage.
+- Parent-domain rule matching.
+- Persistent local rule storage.
 - DNS activity logging.
 - Local management API.
 - Local web dashboard.
 - DNS server integration tests.
-- API and DNS end-to-end integration tests.
+- API and DNS integration tests.
+- UDP truncation fallback to TCP upstream.
 - Cross-platform CI build targets.
 
 ### Security
-- Loopback-oriented default listener configuration.
+
+- Loopback-only dashboard configuration.
 - Local API request validation.
-- Dashboard security response headers.
+- Atomic configuration and rule-file writes.
 - Restricted local management endpoints.
+- Read-only GitHub Actions repository permissions.
+
+### Documentation
+
+- Updated Community Preview documentation.
+- Added Apache License 2.0 information.
+- Added separate trademark and branding policy.
 
 ### Limitations
+
 - Gateway Mode is not implemented.
 - Per-device policies are not available.
-- Remote dashboard access is not production-ready.
+- Remote dashboard access is not supported.
 - No production stability guarantee.
