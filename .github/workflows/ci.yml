@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: izr-gate-${{ github.ref }}
@@ -21,6 +21,7 @@ jobs:
   test:
     name: Test and Validate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -32,19 +33,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Resolve dependencies
-        run: go mod tidy
-
-      - name: Commit dependency updates
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Check Go module files
         run: |
-          if ! git diff --quiet -- go.mod go.sum; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add go.mod go.sum
-            git commit -m "chore: update Go dependency checksums"
-            git push
-          fi
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
 
       - name: Download dependencies
         run: go mod download
@@ -52,7 +44,7 @@ jobs:
       - name: Verify dependencies
         run: go mod verify
 
-      - name: Run tests
+      - name: Run tests with race detector
         run: go test -race -count=1 ./...
 
       - name: Run static analysis
@@ -64,7 +56,11 @@ jobs:
       - name: Build Linux AMD64
         run: |
           mkdir -p dist
-          GOOS=linux GOARCH=amd64 go build -o dist/izrgate-linux-amd64 ./cmd/izrgate
+          GOOS=linux GOARCH=amd64 go build \
+            -trimpath \
+            -ldflags="-s -w" \
+            -o dist/izrgate-linux-amd64 \
+            ./cmd/izrgate
 
       - name: Upload Linux AMD64
         uses: actions/upload-artifact@v4
@@ -76,6 +72,7 @@ jobs:
   cross-build:
     name: Cross Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     strategy:
       fail-fast: false
@@ -99,9 +96,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Resolve dependencies
-        run: go mod tidy
 
       - name: Download dependencies
         run: go mod download
@@ -127,7 +121,7 @@ jobs:
             -o "dist/izrgate-${{ matrix.os }}-${{ matrix.arch }}${EXT}" \
             ./cmd/izrgate
 
-      - name: Upload artifact
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: izrgate-${{ matrix.os }}-${{ matrix.arch }}
